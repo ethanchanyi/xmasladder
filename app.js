@@ -23,7 +23,7 @@ const cut = (s, m) => (s.length > m ? s.slice(0, m - 1) + '…' : s);
 const S = {
   room: new URLSearchParams(location.search).get('room'),
   uid: null, meta: null, seats: {}, lines: {}, revealed: {}, secret: null, missing: false,
-  note: '', busy: false,
+  note: '', busy: false, confirm: false,
   setup: { n: 6, pc: 1, names: SAMPLE_N.slice(), prizes: SAMPLE_P.slice() }
 };
 const anim = new Set(); const seen = new Set();
@@ -167,7 +167,11 @@ function panel() {
     ${ph !== 'done' ? `<p class="small">點第二區兩條直線之間加線，點已有的線擦掉。</p>
     <div class="row"><button type="button" data-act="s2rand">隨機重畫第二區</button><button type="button" data-act="s2clear">清空第二區</button></div>
     <div class="row"><button type="button" data-act="s3rand" ${ph === 'join' || ph === 's1' ? '' : 'disabled'}>重新隨機第三區的預設線</button></div>` : ''}
-    ${ph === 'done' ? `<div class="row"><button type="button" data-act="again">同樣的人再玩一局</button><button type="button" data-act="home">建立新遊戲</button></div>` : ''}`;
+    <hr><h2>重來</h2>
+    <p class="small">重新開始會清掉所有畫好的線和開獎結果，玩家位子保留。開新遊戲會換一個新房號，要重新傳連結。</p>
+    <div class="row"><button type="button" data-act="again" ${S.busy ? 'disabled' : ''}>${S.confirm ? '再按一次確定重新開始' : ph === 'done' ? '同樣的人再玩一局' : '重新開始這局'}</button><button type="button" data-act="home">開新遊戲</button></div>`;
+  } else {
+    h += `<div class="row"><button type="button" data-act="home">我也要開一場新遊戲</button></div>`;
   }
   $('panel').innerHTML = h;
 }
@@ -238,6 +242,7 @@ function bind() {
   $('panel').addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
     const a = b.dataset.act, id = S.room, n = N();
+    if (a !== 'again') S.confirm = false;
     if (a === 'create') act(async () => {
       const nid = await G.createRoom(S.uid, S.setup);
       history.replaceState(null, '', '?room=' + nid);
@@ -249,7 +254,10 @@ function bind() {
     if (a === 's2clear') act(() => G.gmClearS2(id));
     if (a === 's3rand') act(() => G.gmRandS3(id, n));
     if (a === 'all') act(() => G.revealAll(id, n));
-    if (a === 'again') act(() => G.again(id, S.meta));
+    if (a === 'again') {
+      if (phase() !== 'done' && !S.confirm) { S.confirm = true; render(); return; }
+      S.confirm = false; act(() => G.again(id, S.meta));
+    }
     if (a === 'copy') {
       navigator.clipboard?.writeText(link()).then(() => { S.note = '連結已複製'; render(); }, () => { $('lnk').select(); S.note = '請手動複製上面的連結'; render(); });
     }
