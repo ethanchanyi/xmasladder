@@ -25,10 +25,14 @@ export function makeGame(fb) {
     throw new Error('建立房間失敗');
   }
 
-  async function claimSeat(id, col, uid) {
+  async function claimSeat(id, col, uid, pname) {
     const r = await runTransaction(at(id, 'seats/' + col), cur => (cur ? undefined : uid));
+    if (r.committed && pname) await set(at(id, 'pnames/' + col), pname);
     return r.committed;
   }
+
+  // 玩家自己改名字，只能改自己位子的名字
+  const setName = (id, col, pname) => set(at(id, 'pnames/' + col), pname || null);
 
   async function place(id, key, g, r, seat, n) {
     let res = 'error';
@@ -75,5 +79,5 @@ export function makeGame(fb) {
     await set(secret(id), randomMap(meta.n, ROWS[1], 0.45));
   }
 
-  return { createRoom, claimSeat, place, gmToggle, gmRandS2, gmClearS2, gmRandS3, advance, reveal, revealAll, again };
+  return { createRoom, claimSeat, setName, place, gmToggle, gmRandS2, gmClearS2, gmRandS3, advance, reveal, revealAll, again };
 }
