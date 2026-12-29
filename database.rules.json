@@ -1,0 +1,37 @@
+{
+  "rules": {
+    "rooms": {
+      "$room": {
+        ".read": "auth != null",
+        "meta": {
+          ".write": "auth != null && ((!data.exists() && newData.child('owner').val() === auth.uid) || (data.child('owner').val() === auth.uid && newData.child('owner').val() === auth.uid))"
+        },
+        "seats": {
+          "$col": {
+            ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || (data.exists() && root.child('rooms/' + $room + '/meta/owner').val() === auth.uid))"
+          }
+        },
+        "lines": {
+          "s1": {
+            ".write": "auth != null && (root.child('rooms/' + $room + '/meta/phase').val() === 's1' || root.child('rooms/' + $room + '/meta/owner').val() === auth.uid)"
+          },
+          "s2": {
+            ".write": "auth != null && root.child('rooms/' + $room + '/meta/owner').val() === auth.uid"
+          },
+          "s3": {
+            ".write": "auth != null && (root.child('rooms/' + $room + '/meta/phase').val() === 's3' || root.child('rooms/' + $room + '/meta/owner').val() === auth.uid)"
+          }
+        },
+        "revealed": {
+          ".write": "auth != null && (root.child('rooms/' + $room + '/meta/phase').val() === 'done' || root.child('rooms/' + $room + '/meta/owner').val() === auth.uid)"
+        }
+      }
+    },
+    "secrets": {
+      "$room": {
+        ".read": "auth != null && root.child('rooms/' + $room + '/meta/owner').val() === auth.uid",
+        ".write": "auth != null && root.child('rooms/' + $room + '/meta/owner').val() === auth.uid"
+      }
+    }
+  }
+}
