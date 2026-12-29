@@ -24,14 +24,16 @@ const S = {
   room: new URLSearchParams(location.search).get('room'),
   uid: null, meta: null, seats: {}, lines: {}, revealed: {}, secret: null, missing: false,
   note: '', busy: false, confirm: false,
-  setup: { n: 6, pc: 1, names: SAMPLE_N.slice(), prizes: SAMPLE_P.slice() }
+  pnames: {}, myName: '',
+  setup: { n: 6, pc: 1, names: Array(10).fill(''), prizes: SAMPLE_P.slice() }
 };
 const anim = new Set(); const seen = new Set();
 let G = null, fb = null, db = null, secretOn = false, listening = false;
 
 const N = () => (S.meta ? S.meta.n : S.setup.n);
 const names = () => (S.meta ? S.meta.names || [] : S.setup.names);
-const name = i => names()[i] || '玩家' + (i + 1);
+const name = i => (S.meta && S.pnames?.[i]) || names()[i] || '玩家' + (i + 1);
+const clean = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 12);
 const phase = () => (S.meta ? S.meta.phase : 'setup');
 const isGM = () => !!(S.meta && S.uid && S.meta.owner === S.uid);
 const mySeat = () => { for (const [c, u] of Object.entries(S.seats || {})) if (u === S.uid) return +c; return null; };
@@ -121,8 +123,8 @@ function setupPanel() {
   const s = S.setup;
   return `<h2>建立遊戲</h2><p>建立的人就是莊家，只有你看得到第二區。</p>
   <label for="nSel">玩家人數</label><select id="nSel">${[...Array(9)].map((_, i) => `<option ${i + 2 === s.n ? 'selected' : ''}>${i + 2}</option>`).join('')}</select>
-  <div class="grid"><span></span><label>玩家名字</label>
-  ${[...Array(s.n)].map((_, i) => `<span class="dot" style="background:${COL[i]}"></span><input id="nm${i}" data-name="${i}" value="${esc(s.names[i])}" aria-label="玩家 ${i + 1} 名字">`).join('')}</div>
+  <div class="grid"><span></span><label>玩家名字（可以留空，讓玩家加入時自己填）</label>
+  ${[...Array(s.n)].map((_, i) => `<span class="dot" style="background:${COL[i]}"></span><input id="nm${i}" data-name="${i}" value="${esc(s.names[i])}" placeholder="例如 ${SAMPLE_N[i]}" maxlength="12" aria-label="玩家 ${i + 1} 名字">`).join('')}</div>
   <label for="pcSel" style="margin-top:12px">獎品數量</label><select id="pcSel">${[...Array(s.n)].map((_, i) => `<option ${i + 1 === s.pc ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
   <div class="grid">${[...Array(s.pc)].map((_, j) => `<span class="small">${j + 1}</span><input id="pz${j}" data-prize="${j}" value="${esc(s.prizes[j])}" aria-label="獎品 ${j + 1}">`).join('')}</div>
   <p class="small">獎品會隨機放在梯子底下，其他格是沒中。預填的是範例，可以直接改。</p>
@@ -138,8 +140,10 @@ function panel() {
   if (!S.meta) { $('panel').innerHTML = '<h2>讀取中</h2>'; return; }
   if (seat === null && ph !== 'done') {
     const free = [...Array(n).keys()].filter(i => S.seats?.[i] == null);
-    h += `<h2>選你的位子</h2>${gm ? '<p>你是莊家，不玩的話不用選。</p>' : '<p>點你的名字加入。</p>'}
-    <div class="row">${free.map(i => `<button type="button" data-act="seat" data-c="${i}"><span class="dot" style="background:${COL[i]};width:14px;height:14px"></span> ${esc(name(i))}</button>`).join('') || '<p>位子都滿了，你可以在旁邊看。</p>'}</div>`;
+    h += `<h2>加入遊戲</h2>${gm ? '<p>你是莊家，不玩的話不用加入。</p>' : ''}
+    <label for="myName">你的名字</label><input id="myName" maxlength="12" value="${esc(S.myName)}" placeholder="不填就用位子上的名字">
+    <p>再點一個位子加入：</p>
+    <div class="row">${free.map(i => `<button type="button" data-act="seat" data-c="${i}"><span class="dot" style="background:${COL[i]};width:14px;height:14px"></span> ${i + 1} 號 ${esc(name(i))}</button>`).join('') || '<p>位子都滿了，你可以在旁邊看。</p>'}</div>`;
   } else if (seat !== null && (ph === 's1' || ph === 's3')) {
     const cap = CAP[ph], mine = toList(S.lines[ph]).filter(l => l.o === seat).length;
     h += `<h2>${ph === 's1' ? '第一區' : '第三區'}</h2>
@@ -147,7 +151,9 @@ function panel() {
     <div class="count">已畫 ${mine} / ${cap} 條（可以不畫）</div>
     <p>點${ph === 's1' ? '第一區' : '第三區'}兩條直線之間加一條橫線，點自己的線可以擦掉。大家可以同時畫。</p>`;
   } else if (seat !== null && ph === 'join') {
-    h += `<h2>${esc(name(seat))}，你加入了</h2><p>等莊家開始第一區。</p>`;
+    h += `<h2>${esc(name(seat))}，你加入了</h2><p>等莊家開始第一區。</p>
+    <label for="myName">想改名字可以在這裡改</label><input id="myName" maxlength="12" value="${esc(S.myName || S.pnames?.[seat] || '')}" placeholder="${esc(name(seat))}">
+    <div class="row"><button type="button" data-act="rename">改名字</button></div>`;
   }
   if (ph === 'done') {
     const L = lists(), rev = Object.keys(S.revealed || {}).map(Number).filter(p => p < n).sort((a, b) => a - b);
@@ -173,14 +179,17 @@ function panel() {
   } else {
     h += `<div class="row"><button type="button" data-act="home">我也要開一場新遊戲</button></div>`;
   }
+  // 別人加入時畫面會更新，保留正在打字的欄位
+  const f = document.activeElement, fid = f && f.id, ss = f && f.selectionStart;
   $('panel').innerHTML = h;
+  if (fid && $(fid)) { $(fid).focus(); try { $(fid).setSelectionRange(ss, ss); } catch (e) {} }
 }
 
 function render() { head(); panel(); draw(); }
 
 function onRoom(v) {
   if (!v || !v.meta) { S.missing = true; S.meta = null; render(); return; }
-  S.missing = false; S.meta = v.meta; S.seats = v.seats || {}; S.lines = v.lines || {}; S.revealed = v.revealed || {};
+  S.missing = false; S.meta = v.meta; S.seats = v.seats || {}; S.lines = v.lines || {}; S.revealed = v.revealed || {}; S.pnames = v.pnames || {};
   for (const k of Object.keys(S.revealed)) if (!seen.has(k)) { seen.add(k); anim.add(+k); }
   for (const k of [...seen]) if (!(k in S.revealed)) seen.delete(k);
   if (isGM() && !secretOn) {
@@ -232,6 +241,7 @@ function bind() {
     if (t.dataset.name != null) s.names[+t.dataset.name] = t.value.trim();
     if (t.dataset.prize != null) s.prizes[+t.dataset.prize] = t.value.trim();
     if (t.dataset.name != null) draw();
+    if (t.id === 'myName') S.myName = t.value;
   });
   $('panel').addEventListener('change', e => {
     const s = S.setup;
@@ -248,7 +258,8 @@ function bind() {
       history.replaceState(null, '', '?room=' + nid);
       S.room = nid; listen();
     });
-    if (a === 'seat') act(async () => { const ok = await G.claimSeat(id, +b.dataset.c, S.uid); if (!ok) S.note = '這個位子剛被別人選走了'; });
+    if (a === 'seat') act(async () => { const ok = await G.claimSeat(id, +b.dataset.c, S.uid, clean(S.myName)); if (!ok) S.note = '這個位子剛被別人選走了'; else S.myName = ''; });
+    if (a === 'rename') { const seat = mySeat(); if (seat !== null) act(async () => { await G.setName(id, seat, clean(S.myName)); S.myName = ''; S.note = '名字改好了'; }); }
     if (a === 'advance') act(() => G.advance(id, phase(), S.secret));
     if (a === 's2rand') act(() => G.gmRandS2(id, n));
     if (a === 's2clear') act(() => G.gmClearS2(id));
